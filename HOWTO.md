@@ -44,6 +44,13 @@ To use eigen:
 4. Reload Visual Studio 2019
 5. Compile the sample `sample_classification_MNIST` (compile in Release, 64 bit mode, for good performances)
 
+With CMake, Eigen is enabled automatically when `EIGEN_PATH` is set. To explicitly disable Eigen:
+
+```
+cmake -S . -B build-no-eigen -DUSE_EIGEN=OFF
+cmake --build build-no-eigen --config Release
+```
+
 Before running this sample, download the MNIST dataset,
 Go to: [MNIST dataset](http://yann.lecun.com/exdb/mnist/) , download and unzip the 4 .gz files (for example with [7-Zip](https://www.7-zip.org/), put the uzipped files (*.ubytes) near the sample executable.
 

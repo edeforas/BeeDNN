@@ -42,6 +42,12 @@ void Loss::balance_with_weight(const MatrixFloat& mTruth, MatrixFloat& mGradient
     }
 }
 //////////////////////////////////////////////////////////////////////////////
+void Loss::compute_gradient_penalty(const MatrixFloat&, float, MatrixFloat& mPenalty) const
+{
+	mPenalty.resize(1, 1);
+	mPenalty.setZero();
+}
+//////////////////////////////////////////////////////////////////////////////
 class LossMeanSquaredError : public Loss
 {
 public:
@@ -505,6 +511,185 @@ public:
     }
 };
 //////////////////////////////////////////////////////////////////////////////
+// Generator objective -log(D(fake)). Discriminator objectives remain D(real) and D(fake)
+// and use their binary targets through the standard BCE gradient.
+class LossNonSaturatingBCE : public LossBinaryCrossEntropy
+{
+public:
+	string name() const override
+	{
+		return "NonSaturatingBCE";
+	}
+};
+//////////////////////////////////////////////////////////////////////////////
+// Least Squares GAN objective. Real samples use target 1 and fake samples use target 0.
+class LossLeastSquaresGAN : public Loss
+{
+public:
+	string name() const override
+	{
+		return "LeastSquaresGAN";
+	}
+
+	void compute(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mLoss) const override
+	{
+		assert(mTruth.cols() == 1);
+		assert(mTruth.cols() == mPredicted.cols());
+		assert(mTruth.rows() == mPredicted.rows());
+
+		mLoss.resize(mPredicted.rows(), 1);
+		for (Index i = 0; i < mPredicted.rows(); i++)
+		{
+			const float difference = mPredicted(i) - mTruth(i);
+			mLoss(i) = difference * difference;
+		}
+	}
+
+	void compute_gradient(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mGradientLoss) const override
+	{
+		assert(mTruth.cols() == mPredicted.cols());
+		assert(mTruth.rows() == mPredicted.rows());
+
+		mGradientLoss = (mPredicted - mTruth) * 2.f;
+	}
+};
+//////////////////////////////////////////////////////////////////////////////
+// Wasserstein GAN objective. Real target = 1, fake target = 0.
+class LossWassersteinGAN : public Loss
+{
+public:
+	string name() const override
+	{
+		return "WassersteinGAN";
+	}
+
+	void compute(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mLoss) const override
+	{
+		assert(mTruth.cols() == 1);
+		assert(mTruth.cols() == mPredicted.cols());
+		assert(mTruth.rows() == mPredicted.rows());
+
+		mLoss.resize(mPredicted.rows(), 1);
+		for (Index i = 0; i < mPredicted.rows(); i++)
+			mLoss(i) = mPredicted(i) * (1.f - 2.f * mTruth(i));
+	}
+
+	void compute_gradient(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mGradientLoss) const override
+	{
+		assert(mTruth.cols() == mPredicted.cols());
+		assert(mTruth.rows() == mPredicted.rows());
+
+		mGradientLoss.resize(mTruth.rows(), mTruth.cols());
+		for (Index i = 0; i < mTruth.size(); i++)
+			mGradientLoss(i) = 1.f - 2.f * mTruth(i);
+	}
+};
+//////////////////////////////////////////////////////////////////////////////
+// Wasserstein GAN with gradient penalty:
+// add lambda * (||dD/dx||_2 - 1)^2 for an interpolated mixed sample.
+class LossWassersteinGANGradientPenalty : public LossWassersteinGAN
+{
+public:
+	string name() const override
+	{
+		return "WGANGP";
+	}
+
+	void compute_gradient_penalty(const MatrixFloat& mGradientInput, float fWeight, MatrixFloat& mPenalty) const override
+	{
+		assert(mGradientInput.rows() > 0);
+
+		float sumPenalty = 0.f;
+		for (Index sample = 0; sample < mGradientInput.rows(); sample++)
+		{
+			const float norm = mGradientInput.row(sample).norm();
+			const float difference = norm - 1.f;
+			sumPenalty += difference * difference;
+		}
+
+		mPenalty.resize(1, 1);
+		mPenalty(0) = fWeight * sumPenalty / (float)mGradientInput.rows();
+	}
+};
+//////////////////////////////////////////////////////////////////////////////
+// R1 regularization: gamma / 2 * ||dD/dx(real)||_2^2.
+class LossR1Regularization : public Loss
+{
+public:
+	string name() const override
+	{
+		return "R1Regularization";
+	}
+
+	void compute(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mLoss) const override
+	{
+		(void)mPredicted;
+		(void)mTruth;
+		mLoss.resize(1, 1);
+		mLoss.setZero();
+	}
+
+	void compute_gradient(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mGradientLoss) const override
+	{
+		mGradientLoss.resize(mPredicted.rows(), mPredicted.cols());
+		mGradientLoss.setZero();
+		(void)mTruth;
+	}
+
+	void compute_gradient_penalty(const MatrixFloat& mGradientInput, float fWeight, MatrixFloat& mPenalty) const override
+	{
+		assert(mGradientInput.rows() > 0);
+
+		float sumPenalty = 0.f;
+		for (Index sample = 0; sample < mGradientInput.rows(); sample++)
+			sumPenalty += mGradientInput.row(sample).squaredNorm();
+
+		mPenalty.resize(1, 1);
+		mPenalty(0) = fWeight * sumPenalty / (float)mGradientInput.rows();
+	}
+};
+//////////////////////////////////////////////////////////////////////////////
+// Hinge GAN objective. Real target = 1, fake target = 0.
+class LossHingeGAN : public Loss
+{
+public:
+	string name() const override
+	{
+		return "HingeGAN";
+	}
+
+	void compute(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mLoss) const override
+	{
+		assert(mTruth.cols() == 1);
+		assert(mTruth.cols() == mPredicted.cols());
+		assert(mTruth.rows() == mPredicted.rows());
+
+		mLoss.resize(mPredicted.rows(), 1);
+		for (Index i = 0; i < mPredicted.rows(); i++)
+		{
+			if (mTruth(i) > 0.5f)
+				mLoss(i) = max(0.f, 1.f - mPredicted(i));
+			else
+				mLoss(i) = max(0.f, 1.f + mPredicted(i));
+		}
+	}
+
+	void compute_gradient(const MatrixFloat& mPredicted, const MatrixFloat& mTruth, MatrixFloat& mGradientLoss) const override
+	{
+		assert(mTruth.cols() == mPredicted.cols());
+		assert(mTruth.rows() == mPredicted.rows());
+
+		mGradientLoss.resize(mTruth.rows(), mTruth.cols());
+		for (Index i = 0; i < mTruth.size(); i++)
+		{
+			if (mTruth(i) > 0.5f)
+				mGradientLoss(i) = mPredicted(i) < 1.f ? -1.f : 0.f;
+			else
+				mGradientLoss(i) = mPredicted(i) > -1.f ? 1.f : 0.f;
+		}
+	}
+};
+//////////////////////////////////////////////////////////////////////////////
 Loss* create_loss(const string& sLoss)
 {
     if(sLoss =="MeanSquaredError")
@@ -543,6 +728,24 @@ Loss* create_loss(const string& sLoss)
     if(sLoss == "BinaryCrossEntropy")
         return new LossBinaryCrossEntropy;
 
+    if(sLoss == "NonSaturatingBCE")
+        return new LossNonSaturatingBCE;
+
+    if(sLoss == "LeastSquaresGAN")
+        return new LossLeastSquaresGAN;
+
+    if(sLoss == "WassersteinGAN")
+        return new LossWassersteinGAN;
+
+    if(sLoss == "WGANGP")
+        return new LossWassersteinGANGradientPenalty;
+
+    if(sLoss == "HingeGAN")
+        return new LossHingeGAN;
+
+    if(sLoss == "R1Regularization")
+        return new LossR1Regularization;
+
     return nullptr;
 }
 //////////////////////////////////////////////////////////////////////////////
@@ -562,6 +765,12 @@ void list_loss_available(std::vector<std::string>& vsLoss)
     vsLoss.push_back("CategoricalCrossEntropy");
     vsLoss.push_back("SparseCategoricalCrossEntropy");
     vsLoss.push_back("BinaryCrossEntropy");
+    vsLoss.push_back("NonSaturatingBCE");
+    vsLoss.push_back("LeastSquaresGAN");
+    vsLoss.push_back("WassersteinGAN");
+    vsLoss.push_back("WGANGP");
+    vsLoss.push_back("HingeGAN");
+    vsLoss.push_back("R1Regularization");
 }
 //////////////////////////////////////////////////////////////////////////////
 }

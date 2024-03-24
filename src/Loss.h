@@ -23,6 +23,8 @@ public:
 	virtual void compute(const MatrixFloat& mPredicted, const MatrixFloat& mTarget, MatrixFloat& mLoss) const = 0;
 	virtual void compute_gradient(const MatrixFloat& mPredicted,const MatrixFloat& mTarget, MatrixFloat& mGradientLoss) const =0 ;
 
+	virtual void compute_gradient_penalty(const MatrixFloat& mGradientInput, float fWeight, MatrixFloat& mPenalty) const;
+
     // loss weight class balancing, one row by class, ideal value = 1.f
 	// as in: https://towardsdatascience.com/handling-imbalanced-datasets-in-deep-learning-f48407a0e758 (chapter (1) )
 	// for no balancing, set to empty matrix (default)

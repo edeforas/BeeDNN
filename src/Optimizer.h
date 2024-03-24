@@ -14,7 +14,6 @@
 #include <string>
 
 namespace beednn {
-class Layer;
 
 class Optimizer
 {

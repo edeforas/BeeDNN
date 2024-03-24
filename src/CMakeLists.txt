@@ -1,5 +1,6 @@
 set(BEEDNN_FILES
 	Activations.cpp Activations.h
+	LayerBatchNormalization.cpp LayerBatchNormalization.h
 	CIFAR10Reader.cpp CIFAR10Reader.h
 	Metrics.cpp Metrics.h
 	CsvFileReader.cpp CsvFileReader.h
@@ -18,8 +19,11 @@ set(BEEDNN_FILES
 	LayerConvolution2D.cpp LayerConvolution2D.h
 	LayerCRelu.cpp LayerCRelu.h
 	LayerDense.cpp LayerDense.h
+	LayerEmbedding.cpp LayerEmbedding.h
 	LayerDot.cpp LayerDot.h
+	LayerDotMAM.cpp LayerDotMAM.h
 	LayerDropout.cpp LayerDropout.h
+	LayerDepthwiseConvolution2D.cpp LayerDepthwiseConvolution2D.h
 	LayerFactory.cpp LayerFactory.h
 	LayerGain.cpp LayerGain.h
 	LayerGaussianDropout.cpp LayerGaussianDropout.h
@@ -37,12 +41,15 @@ set(BEEDNN_FILES
 	LayerPELU.cpp LayerPELU.h
 	LayerPRelu.cpp LayerPRelu.h
 	LayerRandomFlip.cpp LayerRandomFlip.h
+	LayerRandomAffine2D.cpp LayerRandomAffine2D.h
 	LayerReGLU.cpp LayerReGLU.h	
 	LayerRNN.cpp LayerRNN.h
 	LayerRRelu.cpp LayerRRelu.h
 	LayerSeGLU.cpp LayerSeGLU.h
 	LayerSimpleRNN.cpp LayerSimpleRNN.h
 	LayerSimplestRNN.cpp LayerSimplestRNN.h
+	LayerGRU.cpp LayerGRU.h
+	LayerLSTM.cpp LayerLSTM.h
 	LayerSoftmax.cpp LayerSoftmax.h
 	LayerSoftmin.cpp LayerSoftmin.h
 	LayerSwiGLU.cpp LayerSwiGLU.h
@@ -50,6 +57,8 @@ set(BEEDNN_FILES
 	LayerTimeDistributedBias.cpp LayerTimeDistributedBias.h
 	LayerTimeDistributedDense.cpp LayerTimeDistributedDense.h
 	LayerTimeDistributedDot.cpp LayerTimeDistributedDot.h
+	LayerTransformerEncoder.cpp LayerTransformerEncoder.h
+	LayerUpSampling2D.cpp LayerUpSampling2D.h
 	LayerUniformNoise.cpp LayerUniformNoise.h
 	LayerZeroPadding2D.cpp LayerZeroPadding2D.h
 	Loss.cpp Loss.h
@@ -60,6 +69,8 @@ set(BEEDNN_FILES
 	Net.cpp Net.h
 	NetTrain.cpp NetTrain.h
 	NetUtil.cpp NetUtil.h
+	GANTrain.cpp GANTrain.h
+	TextGeneration.cpp TextGeneration.h
 	Optimizer.cpp Optimizer.h
 	Regularizer.cpp Regularizer.h
 	StandardScaler.cpp StandardScaler.h

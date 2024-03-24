@@ -75,8 +75,10 @@ void test_matrixView()
 	MatrixFloat mf(2, 2);
 	mf(0,0) = 0; mf(1) = 1; mf(2) = 2; mf(3) = 3;
 	MatrixFloatView mV= createView(mf);
-	MatrixFloat mV2 = createView(mf);
-	MatrixFloat mV3 = createView(mV2); //view on view
+	MatrixFloat mV2;
+	mV2 = createView(mf);
+	MatrixFloat mV3;
+	mV3 = createView(mV2); //view on view
 
 	mf(2) = 333;
 	test(is_near(mV(2), 333), "mV fromRawBuffer() must not copy the data");

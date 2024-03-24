@@ -3,6 +3,12 @@ include_directories(../src)
 add_executable(sample_regression_sin sample_regression_sin.cpp  )
 target_link_libraries(sample_regression_sin libBeeDNN)
 
+add_executable(sample_classification_MNIST sample_classification_MNIST.cpp  )
+target_link_libraries(sample_classification_MNIST libBeeDNN)
+
+add_executable(sample_classification_BatchNorm_MNIST sample_classification_BatchNorm_MNIST.cpp  )
+target_link_libraries(sample_classification_BatchNorm_MNIST libBeeDNN)
+
 add_executable(sample_MetaOptimizer_MNIST sample_MetaOptimizer_MNIST.cpp  )
 target_link_libraries(sample_MetaOptimizer_MNIST libBeeDNN)
 
@@ -21,8 +27,20 @@ target_link_libraries(sample_classification_MNIST_poolmax2D libBeeDNN)
 add_executable(sample_classification_MNIST_allconvolutional sample_classification_MNIST_allconvolutional.cpp  )
 target_link_libraries(sample_classification_MNIST_allconvolutional libBeeDNN)
 
-add_executable(sample_classification_MNIST sample_classification_MNIST.cpp  )
-target_link_libraries(sample_classification_MNIST libBeeDNN)
+add_executable(sample_autoencoder_MNIST sample_autoencoder_MNIST.cpp)
+target_link_libraries(sample_autoencoder_MNIST libBeeDNN)
+
+add_executable(sample_GAN_1D sample_GAN_1D.cpp)
+target_link_libraries(sample_GAN_1D libBeeDNN)
+
+add_executable(sample_toy_LLM sample_toy_LLM.cpp)
+target_link_libraries(sample_toy_LLM libBeeDNN)
+
+add_executable(sample_transformer_MNIST sample_transformer_MNIST.cpp)
+target_link_libraries(sample_transformer_MNIST libBeeDNN)
+
+add_executable(sample_classification_MNIST_conv2d_augmentation sample_classification_MNIST_conv2d_augmentation.cpp)
+target_link_libraries(sample_classification_MNIST_conv2d_augmentation libBeeDNN)
 
 add_executable(sample_classification_CIFAR10 sample_classification_CIFAR10.cpp  )
 target_link_libraries(sample_classification_CIFAR10 libBeeDNN)

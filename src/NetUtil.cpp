@@ -16,6 +16,7 @@
 #include "LayerChannelBias.h"
 #include "LayerConvolution2D.h"
 #include "LayerDense.h"
+#include "LayerEmbedding.h"
 #include "LayerDot.h"
 #include "LayerDropout.h"
 #include "LayerGain.h"
@@ -37,11 +38,15 @@
 #include "LayerTimeDistributedDot.h"
 #include "LayerTimeDistributedDense.h"
 #include "LayerSimplestRNN.h"
+#include "LayerBatchNormalization.h"
+#include "LayerFactory.h"
+#include "NetTrain.h"
 
 #include "JsonFile.h"
 
 #include <string>
 #include <sstream>
+#include <cstring>
 
 using namespace std;
 namespace beednn {
@@ -114,7 +119,14 @@ namespace NetUtil {
 				jf.add("OutputSize", (int)l->output_size());
 			}
 
-			if (layer->type() == "Dot")
+			else if (layer->type() == "Embedding")
+			{
+				auto l = static_cast<const LayerEmbedding*>(layer);
+				jf.add("VocabularySize", (int)l->vocabulary_size());
+				jf.add("EmbeddingSize", (int)l->embedding_size());
+			}
+
+			else if (layer->type() == "Dot")
 			{
 				auto l = static_cast<const LayerDense*>(layer);
 				jf.add("InputSize", (int)l->input_size());
@@ -221,6 +233,14 @@ namespace NetUtil {
 				jf.add("OutFrameSize", l->out_frame_size());
 			}
 
+			else if (layer->type() == "BatchNormalization")
+			{
+				auto l = static_cast<const LayerBatchNormalization*>(layer);
+				jf.add("Size", (int)l->get_size());
+				jf.add("Momentum", l->get_momentum());
+				jf.add("Epsilon", l->get_epsilon());
+			}
+
 			else if (layer->type() == "SimplestRNN")
 			{
 				//LayerSimplestRNN* l = static_cast<LayerSimplestRNN*>(layer);
@@ -231,6 +251,152 @@ namespace NetUtil {
 		}
 
 		jf.save(sFile);
+	}
+
+	bool load(const string& sFile, Net& model, NetTrain& trainParams)
+	{
+		JsonFileReader jf;
+		if (!jf.load(sFile))
+			return false;
+
+		const JsonValue& root = jf.root();
+		model.clear();
+		model.set_classification_mode(!root.has("Problem") ||
+			root.get("Problem").string_value() != "Regression");
+
+		if (root.has("Optimizer"))
+		{
+			const JsonValue& optimizer = root.get("Optimizer");
+			if (optimizer.has("Optimizer"))
+				trainParams.set_optimizer(optimizer.get("Optimizer").string_value());
+			if (optimizer.has("LearningRate"))
+				trainParams.set_learningrate(optimizer.get("LearningRate").float_value());
+			if (optimizer.has("Epochs"))
+				trainParams.set_epochs(optimizer.get("Epochs").int_value());
+			if (optimizer.has("Decay"))
+				trainParams.set_decay(optimizer.get("Decay").float_value());
+			if (optimizer.has("Momentum"))
+				trainParams.set_momentum(optimizer.get("Momentum").float_value());
+			if (optimizer.has("Patience"))
+				trainParams.set_patience(optimizer.get("Patience").int_value());
+			if (optimizer.has("BatchSize"))
+				trainParams.set_batchsize(optimizer.get("BatchSize").int_value());
+			if (optimizer.has("Loss"))
+				trainParams.set_loss(optimizer.get("Loss").string_value());
+			if (optimizer.has("KeepBest"))
+				trainParams.set_keepbest(optimizer.get("KeepBest").bool_value());
+			if (optimizer.has("ReboostEveryEpochs"))
+				trainParams.set_reboost_every_epochs(optimizer.get("ReboostEveryEpochs").int_value());
+			if (optimizer.has("ClassBalancingWeightLoss"))
+				trainParams.set_classbalancing(optimizer.get("ClassBalancingWeightLoss").bool_value());
+			if (optimizer.has("Regularizer"))
+				trainParams.set_regularizer(
+					optimizer.get("Regularizer").string_value(),
+					optimizer.has("RegularizerParameter") ?
+						optimizer.get("RegularizerParameter").float_value() : -1.f);
+		}
+
+		const int nbLayers = root.has("NbLayers") ? root.get("NbLayers").int_value() : 0;
+		for (int i = 0; i < nbLayers; ++i)
+		{
+			const string sectionName = "Layer_" + to_string(i);
+			if (!root.has(sectionName))
+				continue;
+
+			const JsonValue& layerJson = root.get(sectionName);
+			if (!layerJson.has("Type"))
+				continue;
+
+			const string type = layerJson.get("Type").string_value();
+			float arg1 = layerJson.has("InputSize") ? (float)layerJson.get("InputSize").int_value() :
+				(layerJson.has("VocabularySize") ? (float)layerJson.get("VocabularySize").int_value() :
+				(layerJson.has("SequenceLength") ? (float)layerJson.get("SequenceLength").int_value() :
+				(layerJson.has("Size") ? (float)layerJson.get("Size").int_value() :
+				(layerJson.has("InRows") ? (float)layerJson.get("InRows").int_value() : 0.f))));
+			float arg2 = layerJson.has("OutputSize") ? (float)layerJson.get("OutputSize").int_value() :
+				(layerJson.has("EmbeddingSize") ? (float)layerJson.get("EmbeddingSize").int_value() :
+				(layerJson.has("ModelSize") ? (float)layerJson.get("ModelSize").int_value() :
+				(layerJson.has("InCols") ? (float)layerJson.get("InCols").int_value() : 0.f)));
+			float arg3 = layerJson.has("InChannels") ? (float)layerJson.get("InChannels").int_value() :
+				(layerJson.has("FeedForwardSize") ? (float)layerJson.get("FeedForwardSize").int_value() :
+				(layerJson.has("Channels") ? (float)layerJson.get("Channels").int_value() : 0.f));
+			float arg4 = layerJson.has("KernelRows") ? (float)layerJson.get("KernelRows").int_value() :
+				(layerJson.has("Heads") ? (float)layerJson.get("Heads").int_value() :
+				(layerJson.has("RowFactor") ? (float)layerJson.get("RowFactor").int_value() : 0.f));
+			float arg5 = layerJson.has("KernelCols") ? (float)layerJson.get("KernelCols").int_value() :
+				(layerJson.has("AttentionDropoutRate") ? (float)layerJson.get("AttentionDropoutRate").float_value() :
+				(layerJson.has("ColFactor") ? (float)layerJson.get("ColFactor").int_value() : 0.f));
+			float arg6 = layerJson.has("OutChannels") ? (float)layerJson.get("OutChannels").int_value() :
+				(layerJson.has("RowStride") ? (float)layerJson.get("RowStride").int_value() : 0.f);
+			float arg7 = layerJson.has("ColStride") ? (float)layerJson.get("ColStride").int_value() : 0.f;
+			float arg8 = layerJson.has("Heads") ? (float)layerJson.get("Heads").int_value() : 0.f;
+
+			Layer* layer = nullptr;
+			try
+			{
+				layer = LayerFactory::create(type, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8);
+			}
+			catch (...)
+			{
+				return false;
+			}
+			if (!layer)
+				continue;
+
+			if (type == "BatchNormalization")
+			{
+				LayerBatchNormalization* batchNorm =
+					static_cast<LayerBatchNormalization*>(layer);
+				if (layerJson.has("Momentum"))
+					batchNorm->set_momentum(layerJson.get("Momentum").float_value());
+				if (layerJson.has("Epsilon"))
+					batchNorm->set_epsilon(layerJson.get("Epsilon").float_value());
+			}
+
+			if (layerJson.has("WeightInitializer"))
+				layer->set_weight_initializer(layerJson.get("WeightInitializer").string_value());
+			if (layerJson.has("BiasInitializer"))
+				layer->set_bias_initializer(layerJson.get("BiasInitializer").string_value());
+			layer->init();
+
+			for (size_t j = 0; j < 16; ++j)
+			{
+				const string key = "Weight_" + to_string(j);
+				if (!layerJson.has(key))
+					break;
+				vector<MatrixFloat*> weights = layer->weights();
+				if (j >= weights.size())
+					break;
+				const vector<float> values = layerJson.get(key).float_array();
+				MatrixFloat* weight = weights[j];
+				if ((Index)values.size() == weight->size())
+					memcpy(weight->data(), values.data(), values.size() * sizeof(float));
+			}
+
+			for (size_t j = 0; j < 16; ++j)
+			{
+				const string key = "Bias_" + to_string(j);
+				if (!layerJson.has(key))
+					break;
+				vector<MatrixFloat*> biases = layer->biases();
+				if (j >= biases.size())
+					break;
+				const vector<float> values = layerJson.get(key).float_array();
+				MatrixFloat* bias = biases[j];
+				if ((Index)values.size() == bias->size())
+					memcpy(bias->data(), values.data(), values.size() * sizeof(float));
+			}
+
+			model.add(layer);
+		}
+
+		model.set_train_mode(false);
+		return true;
+	}
+
+	bool read(const string& sFile, Net& model, NetTrain& trainParams)
+	{
+		return load(sFile, model, trainParams);
 	}
 	/////////////////////////////////////////////////////////////////////////////////////////////////
 }

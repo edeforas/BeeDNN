@@ -8,7 +8,7 @@ The API is clear and simple, the goal is that every C++ developer can contribute
 BeeDNN can run on small devices. It is even possible to learn directly on the device.
 
 Please see at: https://github.com/edeforas/BeeDNN/issues for contributing ideas.
-No dependencies needed, every algorithm rewritten in C++ from scratch.
+No dependencies needed, every algorithm rewritten in C++ from scratch, (and now some using the help of AI agents).
 To increase speed, ones can choose the Eigen library (http://eigen.tuxfamily.org), instead of the internal matrix library.
 
 Initializers:
@@ -18,8 +18,11 @@ Initializers:
 - Zeros, Ones
 
 Layers:
-- Dense (with bias), Dot (without bias)
+- Dense, Embedding (integer token IDs to flattened vectors), Dot
+- TransformerEncoder with multi-head attention, attention dropout, and causal/custom masks
+- DotMAM, DenseMAM
 - GlobalGain, GlobalBias, GlobalAffine, Gain, Bias, Affine
+- BatchNormalization
 - Softmax, Softmin
 - PRelu, RRelu, PELU, TERELU, CRelu
 - Gated activations: GLU, ReGLU, Bilinear, SwiGLU, GEGLU, GTU, SeGLU
@@ -29,13 +32,18 @@ Time series:
 - TimeDistributedBias
 - TimeDistributedDot
 - TimeDistributedDense
-- WIP
+- SimpleRNN
+- SimplestRNN
+- GRU
+- LSTM
 
 2D layers:
 - Convolution2D, ChannelBias
+- DepthwiseConvolution2D
 - MaxPool2D, GlobalMaxPool2D, 
 - AveragePooling2D, GlobalAveragePooling2D
 - ZeroPadding2D
+- UpSampling2D
 
 Activations (in alphabetical order):
 - Absolute, Asinh, Atan
@@ -64,6 +72,7 @@ Loss functions:
 - LogCosh
 - Huber, PseudoHuber
 - SparseCategoricalCrossEntropy, CategoricalCrossEntropy, BinaryCrossEntropy
+- GAN: NonSaturatingBCE, LeastSquaresGAN, WassersteinGAN, WGANGP, HingeGAN, R1Regularization
 
 Overfitting:
 - Layers: Dropout, GaussianNoise, GaussianDropout, UniformNoise
@@ -71,6 +80,7 @@ Overfitting:
 
 Data augmentation
 - RandomFlip
+- RandomAffine2D (rotation and translation)
 
 Learning and optimization:
 - Classification or regression, test and/or learn
@@ -96,6 +106,7 @@ I/O:
 - CIFAR10 reader
 - csv file reader
 - model, weights and training parameters are saved in a simple .json file
+- models and training parameters can be saved and loaded with `NetUtil::save()` and `NetUtil::load()`
 
 Precomputing:
 - StandardScaler, MinMaxScaler
@@ -103,10 +114,15 @@ Precomputing:
 Commented samples:
 - Simple XOR classification, with and w/o softmax
 - Simple sinus regression
+- Small 1D GAN generating a two-mode distribution
 - MNIST with dense net
 - MNIST using time serie (a time frame is an image row)
 - MNIST with poolmax2D
 - MNIST all convolutional
+- MNIST convolutional autoencoder
+- MNIST transformer encoder
+- Toy character-level LLM using embeddings and causal attention
+- MNIST Conv2D with random affine augmentation
 - MNIST and Meta Optimizer: select best activation
 - CIFAR10 conv2D using poolmax2D
 - MNIST with kmeans and custom loss
