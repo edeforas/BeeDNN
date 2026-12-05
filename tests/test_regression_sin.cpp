@@ -7,6 +7,7 @@
 
 #include "Net.h"
 #include "NetTrain.h"
+#include "Matrix.h"
 
 #include "LayerDense.h"
 #include "LayerActivation.h"
@@ -35,6 +36,7 @@ int main()
 	cout << "The task is to approximate a sinus function and to evaluate the model error" << endl;
 
 	//build net
+	setRandomSeed(1234);
     Net model;
 	model.add(new LayerDense(1,10));
 	model.add(new LayerActivation("Tanh"));

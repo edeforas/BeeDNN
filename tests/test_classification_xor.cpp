@@ -6,6 +6,7 @@ using namespace std;
 
 #include "Net.h"
 #include "NetTrain.h"
+#include "Matrix.h"
 
 #include "LayerDense.h"
 #include "LayerActivation.h"
@@ -32,6 +33,7 @@ int main()
 	cout << "The usecase is to learn a XOR gate" << endl;
 	
 	//construct network, 2 input, 1 output
+	setRandomSeed(1234);
     Net model;
     model.add(new LayerDense(2,10));
 	model.add(new LayerActivation("Relu"));
