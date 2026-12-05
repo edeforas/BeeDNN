@@ -80,56 +80,19 @@ void Initializers::LecunNormal(MatrixFloat& m, Index iInputSize, Index iOutputSi
 void Initializers::Orthogonal(MatrixFloat& m, Index iInputSize, Index iOutputSize)
 {
     validate_initializer_sizes(iInputSize, iOutputSize);
-    const Index rows = std::max(iInputSize, iOutputSize);
-    const Index cols = std::min(iInputSize, iOutputSize);
-    MatrixFloat basis(rows, cols);
-    std::normal_distribution<float> distribution(0.f, 1.f);
-
-    for (Index col = 0; col < cols; ++col)
-    {
-        bool validVector = false;
-        for (int attempt = 0; attempt < 10 && !validVector; ++attempt)
-        {
-            for (Index row = 0; row < rows; ++row)
-                basis(row, col) = distribution(randomEngine());
-
-            for (Index previous = 0; previous < col; ++previous)
-            {
-                float projection = 0.f;
-                for (Index row = 0; row < rows; ++row)
-                    projection += basis(row, col) * basis(row, previous);
-                for (Index row = 0; row < rows; ++row)
-                    basis(row, col) -= projection * basis(row, previous);
-            }
-
-            float normSquared = 0.f;
-            for (Index row = 0; row < rows; ++row)
-                normSquared += basis(row, col) * basis(row, col);
-            if (normSquared > 1.e-12f)
-            {
-                float invNorm = 1.f / std::sqrt(normSquared);
-                for (Index row = 0; row < rows; ++row)
-                    basis(row, col) *= invNorm;
-                validVector = true;
-            }
-        }
-        if (!validVector)
-            throw std::runtime_error("Unable to generate orthogonal initializer");
-    }
-
-    m.resize(iInputSize, iOutputSize);
-    if (iInputSize >= iOutputSize)
-    {
-        for (Index row = 0; row < iInputSize; ++row)
-            for (Index col = 0; col < iOutputSize; ++col)
-                m(row, col) = basis(row, col);
-    }
+    const bool transposeResult = iInputSize < iOutputSize;
+    MatrixFloat basis(transposeResult ? iOutputSize : iInputSize,
+        transposeResult ? iInputSize : iOutputSize);
+    setRandomNormal(basis, 0.f, 1.f);
+#ifdef USE_EIGEN
+    orthogonalizeColumns(basis);
+#else
+    basis.orthogonalizeColumns();
+#endif
+    if (transposeResult)
+        m = basis.transpose();
     else
-    {
-        for (Index row = 0; row < iInputSize; ++row)
-            for (Index col = 0; col < iOutputSize; ++col)
-                m(row, col) = basis(col, row);
-    }
+        m = basis;
 }
 ///////////////////////////////////////////////////////////////////////////////
 void Initializers::Uniform(MatrixFloat& m, Index iInputSize, Index iOutputSize)

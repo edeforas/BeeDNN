@@ -13,7 +13,9 @@
 #include <string>
 #include <vector>
 #include <cmath>
+#include <limits>
 #include <random>
+#include <stdexcept>
 
 #ifdef USE_EIGEN
     #define EIGEN_DONT_PARALLELIZE // keep the cpu core for upper algorithms
@@ -33,6 +35,8 @@ template <class T>
 class Matrix
 {
 public:
+    using Scalar = T;
+
     Matrix<T>()
     {
         _iRows=0;
@@ -676,6 +680,8 @@ public:
         return trace;
     }
 
+    void orthogonalizeColumns();
+
 private:
     Index _iRows,_iColumns,_iSize;
     T* _data;
@@ -691,6 +697,41 @@ Matrix<T> operator*(T b, const Matrix<T>& m)
 typedef Matrix<float> MatrixFloat;
 typedef Matrix<float> MatrixFloatView;
 
+#endif
+
+template <class MatrixType>
+void orthogonalizeColumns(MatrixType& matrix)
+{
+    assert(matrix.rows() >= matrix.cols());
+    for (Index col = 0; col < matrix.cols(); ++col)
+    {
+        for (Index previous = 0; previous < col; ++previous)
+        {
+            typename MatrixType::Scalar projection = 0;
+            for (Index row = 0; row < matrix.rows(); ++row)
+                projection += matrix(row, col) * matrix(row, previous);
+            for (Index row = 0; row < matrix.rows(); ++row)
+                matrix(row, col) -= projection * matrix(row, previous);
+        }
+
+        typename MatrixType::Scalar normSquared = 0;
+        for (Index row = 0; row < matrix.rows(); ++row)
+            normSquared += matrix(row, col) * matrix(row, col);
+        if (normSquared <= std::numeric_limits<typename MatrixType::Scalar>::epsilon())
+            throw std::runtime_error("Cannot orthogonalize dependent matrix columns");
+
+        const auto inverseNorm = 1.0 / std::sqrt(normSquared);
+        for (Index row = 0; row < matrix.rows(); ++row)
+            matrix(row, col) *= inverseNorm;
+    }
+}
+
+#ifndef USE_EIGEN
+template <class T>
+void Matrix<T>::orthogonalizeColumns()
+{
+    beednn::orthogonalizeColumns(*this);
+}
 #endif
 
 MatrixFloatView fromRawBuffer(float *pBuffer, Index iRows, Index iCols);

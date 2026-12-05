@@ -56,6 +56,16 @@ int main()
                 "wide orthogonal initializer should have orthonormal rows");
         }
 
+    MatrixFloat genericMatrix;
+    genericMatrix.resize(4, 3);
+    setRandomNormal(genericMatrix, 0.f, 1.f);
+    orthogonalizeColumns(genericMatrix);
+    for (Index colA = 0; colA < genericMatrix.cols(); ++colA)
+        for (Index colB = 0; colB < genericMatrix.cols(); ++colB)
+            test(fabs(dot(genericMatrix, colA, genericMatrix, colB) -
+                (colA == colB ? 1.f : 0.f)) < 1.e-5f,
+                "matrix orthogonalization helper should produce orthonormal columns");
+
     MatrixFloat truncated;
     setRandomSeed(4321);
     Initializers::compute("TruncatedNormal", truncated, 1, 20000);
