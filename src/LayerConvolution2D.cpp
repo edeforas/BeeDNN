@@ -57,8 +57,11 @@ void LayerConvolution2D::init()
 {
 	_weight.resize(_iOutChannels, _iKernelRows * _iKernelCols * _iInChannels);
 
-	//Xavier uniform initialization
-	float a = sqrtf(6.f / (_iInRows*_iInCols*_iInChannels + _iOutCols*_iOutRows*_iOutChannels));
+	// Xavier fan-in/fan-out use the receptive field, not the image dimensions.
+	const Index receptiveFieldSize = _iKernelRows * _iKernelCols;
+	const Index fanIn = receptiveFieldSize * _iInChannels;
+	const Index fanOut = receptiveFieldSize * _iOutChannels;
+	float a = sqrtf(6.f / (fanIn + fanOut));
 	setRandomUniform(_weight);
 	_weight *= a;
 

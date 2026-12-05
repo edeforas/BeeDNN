@@ -409,6 +409,12 @@ public:
     {
         auto pOpt = new OptimizerAdam;
         pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_fMomentum = _fMomentum;
+        pOpt->_m = _m;
+        pOpt->_v = _v;
+        pOpt->beta1_prod = beta1_prod;
+        pOpt->beta2_prod = beta2_prod;
         return pOpt;
     }
 
@@ -446,7 +452,10 @@ public:
 
         _m=_m*beta1+dw*(1.f-beta1);
         _v=_v*beta2+dw.cwiseAbs2()*(1.f-beta2);
-        w -= _m.cwiseQuotient((_v*invBeta2).cwiseSqrt().cwiseMax(1.e-8f))*(_fLearningRate/(1.f-beta1_prod));
+        MatrixFloat denominator = (_v * invBeta2).cwiseSqrt();
+        for (Index i = 0; i < denominator.size(); ++i)
+            denominator(i) += 1.e-8f;
+        w -= _m.cwiseQuotient(denominator) * (_fLearningRate/(1.f-beta1_prod));
 
         beta1_prod*=beta1;
         beta2_prod*=beta2;
@@ -475,6 +484,12 @@ public:
     {
         auto pOpt = new OptimizerAdamW;
         pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_fMomentum = _fMomentum;
+        pOpt->_m = _m;
+        pOpt->_v = _v;
+        pOpt->beta1_prod = beta1_prod;
+        pOpt->beta2_prod = beta2_prod;
         return pOpt;
     }
 
@@ -511,7 +526,13 @@ public:
 
         _m = _m * beta1 + dw * (1.f - beta1);
         _v = _v * beta2 + dw.cwiseAbs2()*(1.f - beta2);
-        w -= _m.cwiseQuotient((_v*invBeta2).cwiseSqrt().cwiseMax(1.e-8f))*(_fLearningRate / (1.f - beta1_prod))+w*lambda_regul;
+        MatrixFloat denominator = (_v * invBeta2).cwiseSqrt();
+        for (Index i = 0; i < denominator.size(); ++i)
+            denominator(i) += 1.e-8f;
+        w -= _m.cwiseQuotient(denominator) * (_fLearningRate / (1.f - beta1_prod));
+
+        float weightDecay = (_fDecay != -1.f) ? _fDecay : lambda_regul;
+        w -= w * (_fLearningRate * weightDecay);
 
         beta1_prod *= beta1;
         beta2_prod *= beta2;
@@ -706,6 +727,505 @@ private:
     float beta1, beta2, beta1_prod;
 };
 //////////////////////////////////////////////////////////
+class OptimizerAdadelta : public Optimizer
+{
+public:
+    OptimizerAdadelta():Optimizer()
+    {
+        rho = 0.95f;
+        epsilon = 1.e-6f;
+    }
+
+    ~OptimizerAdadelta() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerAdadelta;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_fMomentum = _fMomentum;
+        pOpt->_eg = _eg;
+        pOpt->_edelta = _edelta;
+        return pOpt;
+    }
+
+    string name() const override { return "Adadelta"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 1.f;
+        _eg.resize(0, 0);
+        _edelta.resize(0, 0);
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        assert(w.rows() == dw.rows());
+        assert(w.cols() == dw.cols());
+        if (_eg.size() == 0)
+        {
+            _eg.setZero(dw.rows(), dw.cols());
+            _edelta.setZero(dw.rows(), dw.cols());
+        }
+
+        _eg = _eg * rho + dw.cwiseAbs2() * (1.f - rho);
+        MatrixFloat delta = (_edelta.cwiseMax(epsilon).cwiseSqrt()
+            .cwiseQuotient(_eg.cwiseMax(epsilon).cwiseSqrt()))
+            .cwiseProduct(dw);
+        w -= delta * _fLearningRate;
+        _edelta = _edelta * rho + delta.cwiseAbs2() * (1.f - rho);
+    }
+
+private:
+    MatrixFloat _eg, _edelta;
+    float rho, epsilon;
+};
+//////////////////////////////////////////////////////////
+class OptimizerAdaBelief : public Optimizer
+{
+public:
+    OptimizerAdaBelief():Optimizer()
+    {
+        beta1 = 0.9f;
+        beta2 = 0.999f;
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+        epsilon = 1.e-8f;
+    }
+
+    ~OptimizerAdaBelief() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerAdaBelief;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_m = _m;
+        pOpt->_s = _s;
+        pOpt->beta1_prod = beta1_prod;
+        pOpt->beta2_prod = beta2_prod;
+        return pOpt;
+    }
+
+    string name() const override { return "AdaBelief"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.001f;
+        _m.resize(0, 0);
+        _s.resize(0, 0);
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0)
+        {
+            _m.setZero(dw.rows(), dw.cols());
+            _s.setZero(dw.rows(), dw.cols());
+        }
+        _m = _m * beta1 + dw * (1.f - beta1);
+        MatrixFloat residual = dw - _m;
+        _s = _s * beta2 + residual.cwiseAbs2() * (1.f - beta2);
+        MatrixFloat mHat = _m / (1.f - beta1_prod);
+        MatrixFloat sHat = _s / (1.f - beta2_prod);
+        w -= mHat.cwiseQuotient(sHat.cwiseSqrt().cwiseMax(epsilon)) * _fLearningRate;
+        beta1_prod *= beta1;
+        beta2_prod *= beta2;
+    }
+
+private:
+    MatrixFloat _m, _s;
+    float beta1, beta2, beta1_prod, beta2_prod, epsilon;
+};
+//////////////////////////////////////////////////////////
+class OptimizerAdaBound : public Optimizer
+{
+public:
+    OptimizerAdaBound():Optimizer()
+    {
+        beta1 = 0.9f;
+        beta2 = 0.999f;
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+        epsilon = 1.e-8f;
+    }
+
+    ~OptimizerAdaBound() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerAdaBound;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_m = _m;
+        pOpt->_v = _v;
+        pOpt->beta1_prod = beta1_prod;
+        pOpt->beta2_prod = beta2_prod;
+        pOpt->step = step;
+        return pOpt;
+    }
+
+    string name() const override { return "AdaBound"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.001f;
+        _m.resize(0, 0);
+        _v.resize(0, 0);
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+        step = 0;
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0)
+        {
+            _m.setZero(dw.rows(), dw.cols());
+            _v.setZero(dw.rows(), dw.cols());
+        }
+        step++;
+        _m = _m * beta1 + dw * (1.f - beta1);
+        _v = _v * beta2 + dw.cwiseAbs2() * (1.f - beta2);
+        MatrixFloat mHat = _m / (1.f - beta1_prod);
+        MatrixFloat vHat = _v / (1.f - beta2_prod);
+        MatrixFloat denom = vHat.cwiseSqrt().cwiseMax(epsilon);
+        float finalLr = _fLearningRate;
+        float lower = 0.1f;
+        float upper = 0.1f + (step > 0 ? 0.9f / (1.f + 0.001f * step) : 0.9f);
+        MatrixFloat finalDenom = denom.cwiseMax(lower).cwiseMin(upper);
+        w -= mHat.cwiseQuotient(finalDenom) * finalLr;
+        beta1_prod *= beta1;
+        beta2_prod *= beta2;
+    }
+
+private:
+    MatrixFloat _m, _v;
+    float beta1, beta2, beta1_prod, beta2_prod, epsilon;
+    int step;
+};
+//////////////////////////////////////////////////////////
+class OptimizerRAdam : public Optimizer
+{
+public:
+    OptimizerRAdam():Optimizer()
+    {
+        beta1 = 0.9f;
+        beta2 = 0.999f;
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+        epsilon = 1.e-8f;
+        step = 0;
+    }
+
+    ~OptimizerRAdam() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerRAdam;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_m = _m;
+        pOpt->_v = _v;
+        pOpt->beta1_prod = beta1_prod;
+        pOpt->beta2_prod = beta2_prod;
+        pOpt->step = step;
+        return pOpt;
+    }
+
+    string name() const override { return "RAdam"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.001f;
+        _m.resize(0, 0);
+        _v.resize(0, 0);
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+        step = 0;
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0)
+        {
+            _m.setZero(dw.rows(), dw.cols());
+            _v.setZero(dw.rows(), dw.cols());
+        }
+        step++;
+        _m = _m * beta1 + dw * (1.f - beta1);
+        _v = _v * beta2 + dw.cwiseAbs2() * (1.f - beta2);
+        MatrixFloat mHat = _m / (1.f - beta1_prod);
+        float rhoInf = 2.f / (1.f - beta2) - 1.f;
+        float rho = rhoInf - 2.f * step * beta2_prod / (1.f - beta2_prod);
+        if (rho > 5.f)
+        {
+            float rect = std::sqrt((rho - 4.f) * (rho - 2.f) * rhoInf /
+                ((rhoInf - 4.f) * (rhoInf - 2.f) * rho));
+            w -= mHat.cwiseQuotient(
+                (_v / (1.f - beta2_prod)).cwiseSqrt().cwiseMax(epsilon))
+                * (_fLearningRate * rect);
+        }
+        else
+        {
+            w -= mHat * _fLearningRate;
+        }
+        beta1_prod *= beta1;
+        beta2_prod *= beta2;
+    }
+
+private:
+    MatrixFloat _m, _v;
+    float beta1, beta2, beta1_prod, beta2_prod, epsilon;
+    int step;
+};
+//////////////////////////////////////////////////////////
+class OptimizerLamb : public Optimizer
+{
+public:
+    OptimizerLamb():Optimizer() {}
+    ~OptimizerLamb() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerLamb;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_m = _m;
+        pOpt->_v = _v;
+        pOpt->beta1_prod = beta1_prod;
+        pOpt->beta2_prod = beta2_prod;
+        return pOpt;
+    }
+
+    string name() const override { return "LAMB"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.001f;
+        _m.resize(0, 0);
+        _v.resize(0, 0);
+        beta1_prod = beta1;
+        beta2_prod = beta2;
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0)
+        {
+            _m.setZero(dw.rows(), dw.cols());
+            _v.setZero(dw.rows(), dw.cols());
+        }
+        _m = _m * beta1 + dw * (1.f - beta1);
+        _v = _v * beta2 + dw.cwiseAbs2() * (1.f - beta2);
+        MatrixFloat mHat = _m / (1.f - beta1_prod);
+        MatrixFloat vHat = _v / (1.f - beta2_prod);
+        float weightDecay = (_fDecay > 0.f) ? _fDecay : 0.01f;
+        MatrixFloat update = mHat.cwiseQuotient(vHat.cwiseSqrt().cwiseMax(1.e-8f));
+        update += w * weightDecay;
+        float wNorm = w.norm();
+        float uNorm = update.norm();
+        float ratio = wNorm / std::max(uNorm, 1.e-8f);
+        w -= update * (_fLearningRate * ratio);
+        beta1_prod *= beta1;
+        beta2_prod *= beta2;
+    }
+
+private:
+    MatrixFloat _m, _v;
+    float beta1 = 0.9f, beta2 = 0.999f;
+    float beta1_prod = 0.9f, beta2_prod = 0.999f;
+};
+//////////////////////////////////////////////////////////
+class OptimizerLion : public Optimizer
+{
+public:
+    OptimizerLion():Optimizer() {}
+    ~OptimizerLion() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerLion;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_m = _m;
+        return pOpt;
+    }
+
+    string name() const override { return "Lion"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.0001f;
+        _m.resize(0, 0);
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0) _m.setZero(dw.rows(), dw.cols());
+        MatrixFloat update = _m * beta1 + dw * (1.f - beta1);
+        float weightDecay = (_fDecay > 0.f) ? _fDecay : 0.01f;
+        w -= w * (_fLearningRate * weightDecay);
+        w -= update.cwiseSign() * _fLearningRate;
+        _m = _m * beta2 + dw * (1.f - beta2);
+    }
+
+private:
+    MatrixFloat _m;
+    float beta1 = 0.9f, beta2 = 0.99f;
+};
+//////////////////////////////////////////////////////////
+class OptimizerLookahead : public Optimizer
+{
+public:
+    OptimizerLookahead():Optimizer() {}
+    ~OptimizerLookahead() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerLookahead;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_slow = _slow;
+        pOpt->_m = _m;
+        pOpt->_v = _v;
+        pOpt->_step = _step;
+        pOpt->_beta1Prod = _beta1Prod;
+        pOpt->_beta2Prod = _beta2Prod;
+        return pOpt;
+    }
+
+    string name() const override { return "Lookahead"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.001f;
+        _slow.resize(0, 0);
+        _m.resize(0, 0);
+        _v.resize(0, 0);
+        _step = 0;
+        _beta1Prod = 0.9f;
+        _beta2Prod = 0.999f;
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0)
+        {
+            _m.setZero(dw.rows(), dw.cols());
+            _v.setZero(dw.rows(), dw.cols());
+            _slow = w;
+        }
+        _m = _m * 0.9f + dw * 0.1f;
+        _v = _v * 0.999f + dw.cwiseAbs2() * 0.001f;
+        w -= _m.cwiseQuotient(
+            (_v / (1.f - _beta2Prod)).cwiseSqrt().cwiseMax(1.e-8f))
+            * (_fLearningRate / (1.f - _beta1Prod));
+        _beta1Prod *= 0.9f;
+        _beta2Prod *= 0.999f;
+        _step++;
+        if (_step % 5 == 0)
+        {
+            _slow += (w - _slow) * 0.5f;
+            w = _slow;
+        }
+    }
+
+private:
+    MatrixFloat _slow, _m, _v;
+    int _step;
+    float _beta1Prod, _beta2Prod;
+};
+//////////////////////////////////////////////////////////
+class OptimizerSophia : public Optimizer
+{
+public:
+    OptimizerSophia():Optimizer() {}
+    ~OptimizerSophia() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerSophia;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_m = _m;
+        pOpt->_h = _h;
+        return pOpt;
+    }
+
+    string name() const override { return "Sophia"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.001f;
+        _m.resize(0, 0);
+        _h.resize(0, 0);
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_m.size() == 0)
+        {
+            _m.setZero(dw.rows(), dw.cols());
+            _h.setZero(dw.rows(), dw.cols());
+        }
+        _m = _m * 0.9f + dw * 0.1f;
+        _h = _h * 0.99f + dw.cwiseAbs2() * 0.01f;
+        MatrixFloat update = _m.cwiseQuotient(_h.cwiseMax(1.e-6f));
+        w -= update.cwiseMax(-0.1f).cwiseMin(0.1f) * _fLearningRate;
+    }
+
+private:
+    MatrixFloat _m, _h;
+};
+//////////////////////////////////////////////////////////
+class OptimizerFTRL : public Optimizer
+{
+public:
+    OptimizerFTRL():Optimizer() {}
+    ~OptimizerFTRL() override {}
+
+    Optimizer* clone() override
+    {
+        auto pOpt = new OptimizerFTRL;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_z = _z;
+        pOpt->_n = _n;
+        return pOpt;
+    }
+
+    string name() const override { return "FTRL"; }
+
+    void init() override
+    {
+        if (_fLearningRate == -1.f) _fLearningRate = 0.1f;
+        _z.resize(0, 0);
+        _n.resize(0, 0);
+    }
+
+    void optimize(MatrixFloat& w, const MatrixFloat& dw) override
+    {
+        if (_n.size() == 0)
+        {
+            _z.setZero(dw.rows(), dw.cols());
+            _n.setZero(dw.rows(), dw.cols());
+        }
+        MatrixFloat oldN = _n;
+        _n += dw.cwiseAbs2();
+        MatrixFloat sigma = (_n.cwiseSqrt() - oldN.cwiseSqrt()) / _fLearningRate;
+        _z += dw - sigma.cwiseProduct(w);
+        for (Index i = 0; i < w.size(); ++i)
+        {
+            float absZ = std::abs(_z(i));
+            if (absZ <= 0.01f)
+                w(i) = 0.f;
+            else
+                w(i) = -(_z(i) - std::copysign(0.01f, _z(i))) /
+                    (_n(i) / _fLearningRate + 1.f);
+        }
+    }
+
+private:
+    MatrixFloat _z, _n;
+};
+//////////////////////////////////////////////////////////
 //RPROP-  as in : https://pdfs.semanticscholar.org/df9c/6a3843d54a28138a596acc85a96367a064c2.pdf
 // or in paper : Improving the Rprop Learning Algorithm (Christian Igel and Michael Husken)
 class OptimizerRPROPm : public Optimizer
@@ -719,7 +1239,13 @@ public:
 
     Optimizer* clone() override
     {
-        return new OptimizerRPROPm;
+        auto pOpt = new OptimizerRPROPm;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_fMomentum = _fMomentum;
+        pOpt->_oldgradw = _oldgradw;
+        pOpt->_mu = _mu;
+        return pOpt;
     }
 
     string name() const override
@@ -789,7 +1315,13 @@ public:
 
     Optimizer* clone() override
     {
-        return new OptimizerRPROPm;
+        auto pOpt = new OptimizeriRPROPm;
+        pOpt->_fLearningRate = _fLearningRate;
+        pOpt->_fDecay = _fDecay;
+        pOpt->_fMomentum = _fMomentum;
+        pOpt->_oldgradw = _oldgradw;
+        pOpt->_mu = _mu;
+        return pOpt;
     }
 
     string name() const override
@@ -911,6 +1443,15 @@ Optimizer* create_optimizer(const string& sOptimizer)
     if (sOptimizer == "Adagrad")
         return new OptimizerAdagrad;
 
+    if (sOptimizer == "Adadelta" || sOptimizer == "AdaDelta")
+        return new OptimizerAdadelta;
+
+    if (sOptimizer == "AdaBelief")
+        return new OptimizerAdaBelief;
+
+    if (sOptimizer == "AdaBound")
+        return new OptimizerAdaBound;
+
     if (sOptimizer == "Adam")
         return new OptimizerAdam;
 
@@ -938,8 +1479,26 @@ Optimizer* create_optimizer(const string& sOptimizer)
     if (sOptimizer == "Nadam")
         return new OptimizerNadam;
 
+    if (sOptimizer == "RAdam")
+        return new OptimizerRAdam;
+
     if (sOptimizer == "RMSProp")
         return new OptimizerRMSProp;
+
+    if (sOptimizer == "LAMB")
+        return new OptimizerLamb;
+
+    if (sOptimizer == "Lion")
+        return new OptimizerLion;
+
+    if (sOptimizer == "Lookahead")
+        return new OptimizerLookahead;
+
+    if (sOptimizer == "Sophia")
+        return new OptimizerSophia;
+
+    if (sOptimizer == "FTRL")
+        return new OptimizerFTRL;
 
     if (sOptimizer == "RPROP-")
         return new OptimizerRPROPm;
@@ -962,11 +1521,20 @@ void list_optimizers_available(std::vector<std::string>& vsOptimizers)
 
     vsOptimizers.push_back("None");
     vsOptimizers.push_back("Adagrad");
+    vsOptimizers.push_back("Adadelta");
+    vsOptimizers.push_back("AdaBelief");
+    vsOptimizers.push_back("AdaBound");
     vsOptimizers.push_back("Adam");
     vsOptimizers.push_back("AdamW");
     vsOptimizers.push_back("Amsgrad");
     vsOptimizers.push_back("Nadam");
+    vsOptimizers.push_back("RAdam");
     vsOptimizers.push_back("Adamax");
+    vsOptimizers.push_back("LAMB");
+    vsOptimizers.push_back("Lion");
+    vsOptimizers.push_back("Lookahead");
+    vsOptimizers.push_back("Sophia");
+    vsOptimizers.push_back("FTRL");
     vsOptimizers.push_back("Momentum");
     vsOptimizers.push_back("MomentumNg");
     vsOptimizers.push_back("Muon");

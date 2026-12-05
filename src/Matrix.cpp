@@ -461,8 +461,13 @@ const MatrixFloat colExtract(const MatrixFloat& m, Index iStartCol, Index iEndCo
 ///////////////////////////////////////////////////////////////////////////
 std::default_random_engine& randomEngine()
 {
-	static std::default_random_engine rng;
+	static std::default_random_engine rng(std::random_device{}());
 	return rng;
+}
+///////////////////////////////////////////////////////////////////////////
+void setRandomSeed(unsigned int seed)
+{
+	randomEngine().seed(seed);
 }
 ///////////////////////////////////////////////////////////////////////////
 void setRandomUniform(MatrixFloat& m, float fMin, float fMax)

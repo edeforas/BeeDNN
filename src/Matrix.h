@@ -682,6 +682,12 @@ private:
     bool _bIsView;
 };
 
+template <class T>
+Matrix<T> operator*(T b, const Matrix<T>& m)
+{
+    return m * b;
+}
+
 typedef Matrix<float> MatrixFloat;
 typedef Matrix<float> MatrixFloatView;
 
@@ -714,6 +720,7 @@ void setRandomUniform(MatrixFloat& m, float fMin = -1.f, float fMax = 1.f);
 void setRandomNormal(MatrixFloat& m, float fMean, float fNormal);
 void setQuickBernoulli(MatrixFloat& m, float fProba); //quick bernoulli is 6x faster than ref bernoulli, resolution proba is 1/65536 
 std::default_random_engine& randomEngine();
+void setRandomSeed(unsigned int seed);
 std::vector<Index> randPerm(Index iSize); //create a vector of index shuffled
 void applyRowPermutation(const std::vector<Index>& vPermutation, const MatrixFloat & mIn, MatrixFloat & mPermuted);
 MatrixFloat decimate(const MatrixFloat& m, Index iRatio);

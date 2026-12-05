@@ -12,10 +12,13 @@ No dependencies needed, every algorithm rewritten in C++ from scratch, (and now 
 To increase speed, ones can choose the Eigen library (http://eigen.tuxfamily.org), instead of the internal matrix library.
 
 Initializers:
-- GlorotUniform, GlorotNormal
+- GlorotUniform, GlorotNormal, Orthogonal
 - HeUniform, HeNormal
 - LecunUniform, LecunNormal
+- Uniform, Normal, TruncatedNormal
 - Zeros, Ones
+
+Random initialization can be made repeatable with `setRandomSeed(seed)`.
 
 Layers:
 - Dense, Embedding (integer token IDs to flattened vectors), Dot
@@ -85,12 +88,16 @@ Data augmentation
 Learning and optimization:
 - Classification or regression, test and/or learn
 - SGD, Momentum, MomentumNg, Nesterov
-- Adam, AdamW, Nadam
-- Adagrad
+- Adam, AdamW, Nadam, RAdam
+- AdaBelief, AdaBound
+- Adagrad, Adadelta
+- LAMB, Lion
+- Lookahead, Sophia, FTRL
 - Adamax
 - Amsgrad
 - RMSprop
 - RPROP-, iRPROP-
+- Muon
 - MetaOptimizer (V1)
 - Class balancing if needed
 - Keep best model vs epochs

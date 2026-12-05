@@ -39,6 +39,11 @@ void test_elementary()
 	const MatrixFloat mA = fromRawBuffer(a, 2, 2);
 	const MatrixFloat mB = fromRawBuffer(b, 2, 1);
 
+	MatrixFloat mScaledRight = mA * 2.f;
+	MatrixFloat mScaledLeft = 2.f * mA;
+	test(is_near(mScaledRight(0), 8.f), "matrix * scalar must multiply every element");
+	test(is_near(mScaledLeft(3), 14.f), "scalar * matrix must multiply every element");
+
 	const MatrixFloat mAT = mA.transpose();
 	std::cout << "Transposed Matrix:" << std::endl;
 	disp(mAT);

@@ -129,7 +129,8 @@ class OptimizerAdamW(Optimizer):
 
     self.m = self.m*self.beta1+(1.-self.beta1)*dw
     self.v = self.v*self.beta2+(1.-self.beta2)*(dw**2)
-    w -= self.lr/(1.-self.beta1_prod) * self.m / (np.sqrt(self.v/(1.-self.beta2_prod)) + self.epsilon)+self.lambda_regul*w
+    w -= self.lr/(1.-self.beta1_prod) * self.m / (np.sqrt(self.v/(1.-self.beta2_prod)) + self.epsilon)
+    w -= self.lr*self.lambda_regul*w
     self.beta1_prod=self.beta1_prod*self.beta1
     self.beta2_prod=self.beta2_prod*self.beta2
     return w
@@ -199,6 +200,197 @@ class OptimizerAmsgrad(Optimizer):
     w -= self.lr * self.m / (np.sqrt(self.v_hat) + self.epsilon)
     return w
 #######################################################################################
+class OptimizerAdadelta(Optimizer):
+  lr = 1.0
+  rho = 0.95
+  epsilon = 1.e-6
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.eg = 0. * dw
+      self.edelta = 0. * dw
+      self.init = True
+    self.eg = self.rho * self.eg + (1. - self.rho) * dw**2
+    delta = np.sqrt(self.edelta + self.epsilon) / np.sqrt(self.eg + self.epsilon) * dw
+    w -= self.lr * delta
+    self.edelta = self.rho * self.edelta + (1. - self.rho) * delta**2
+    return w
+#######################################################################################
+class OptimizerAdaBelief(Optimizer):
+  beta1 = 0.9
+  beta2 = 0.999
+  lr = 0.001
+  epsilon = 1.e-8
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.s = 0. * dw
+      self.beta1_prod = self.beta1
+      self.beta2_prod = self.beta2
+      self.init = True
+    self.m = self.beta1 * self.m + (1. - self.beta1) * dw
+    residual = dw - self.m
+    self.s = self.beta2 * self.s + (1. - self.beta2) * residual**2
+    m_hat = self.m / (1. - self.beta1_prod)
+    s_hat = self.s / (1. - self.beta2_prod)
+    w -= self.lr * m_hat / (np.sqrt(s_hat) + self.epsilon)
+    self.beta1_prod *= self.beta1
+    self.beta2_prod *= self.beta2
+    return w
+#######################################################################################
+class OptimizerAdaBound(Optimizer):
+  beta1 = 0.9
+  beta2 = 0.999
+  lr = 0.001
+  epsilon = 1.e-8
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.v = 0. * dw
+      self.beta1_prod = self.beta1
+      self.beta2_prod = self.beta2
+      self.step = 0
+      self.init = True
+    self.step += 1
+    self.m = self.beta1 * self.m + (1. - self.beta1) * dw
+    self.v = self.beta2 * self.v + (1. - self.beta2) * dw**2
+    m_hat = self.m / (1. - self.beta1_prod)
+    v_hat = self.v / (1. - self.beta2_prod)
+    step_size = self.lr / (np.sqrt(v_hat) + self.epsilon)
+    final_lr = np.clip(step_size, 0.1, 1.0 / (1.0 + 0.001 * self.step))
+    w -= final_lr * m_hat
+    self.beta1_prod *= self.beta1
+    self.beta2_prod *= self.beta2
+    return w
+#######################################################################################
+class OptimizerRAdam(Optimizer):
+  beta1 = 0.9
+  beta2 = 0.999
+  lr = 0.001
+  epsilon = 1.e-8
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.v = 0. * dw
+      self.beta1_prod = self.beta1
+      self.beta2_prod = self.beta2
+      self.step = 0
+      self.init = True
+    self.step += 1
+    self.m = self.beta1 * self.m + (1. - self.beta1) * dw
+    self.v = self.beta2 * self.v + (1. - self.beta2) * dw**2
+    m_hat = self.m / (1. - self.beta1_prod)
+    rho_inf = 2. / (1. - self.beta2) - 1.
+    rho = rho_inf - 2. * self.step * self.beta2_prod / (1. - self.beta2_prod)
+    if rho > 5:
+      rect = np.sqrt((rho - 4.) * (rho - 2.) * rho_inf /
+                     ((rho_inf - 4.) * (rho_inf - 2.) * rho))
+      v_hat = self.v / (1. - self.beta2_prod)
+      w -= self.lr * rect * m_hat / (np.sqrt(v_hat) + self.epsilon)
+    else:
+      w -= self.lr * m_hat
+    self.beta1_prod *= self.beta1
+    self.beta2_prod *= self.beta2
+    return w
+#######################################################################################
+class OptimizerLAMB(Optimizer):
+  beta1 = 0.9
+  beta2 = 0.999
+  lr = 0.001
+  epsilon = 1.e-8
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.v = 0. * dw
+      self.beta1_prod = self.beta1
+      self.beta2_prod = self.beta2
+      self.init = True
+    self.m = self.beta1 * self.m + (1. - self.beta1) * dw
+    self.v = self.beta2 * self.v + (1. - self.beta2) * dw**2
+    m_hat = self.m / (1. - self.beta1_prod)
+    v_hat = self.v / (1. - self.beta2_prod)
+    update = m_hat / (np.sqrt(v_hat) + self.epsilon)
+    ratio = np.linalg.norm(w) / max(np.linalg.norm(update), self.epsilon)
+    w -= self.lr * ratio * update
+    self.beta1_prod *= self.beta1
+    self.beta2_prod *= self.beta2
+    return w
+#######################################################################################
+class OptimizerLion(Optimizer):
+  beta1 = 0.9
+  beta2 = 0.99
+  lr = 0.0001
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.init = True
+    update = self.beta1 * self.m + (1. - self.beta1) * dw
+    w -= self.lr * np.sign(update)
+    self.m = self.beta2 * self.m + (1. - self.beta2) * dw
+    return w
+#######################################################################################
+class OptimizerLookahead(Optimizer):
+  lr = 0.001
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.v = 0. * dw
+      self.slow = w.copy()
+      self.step = 0
+      self.beta1_prod = 0.9
+      self.beta2_prod = 0.999
+      self.init = True
+    self.m = 0.9 * self.m + 0.1 * dw
+    self.v = 0.999 * self.v + 0.001 * dw**2
+    w -= self.lr * (self.m / (1. - self.beta1_prod)) / \
+         (np.sqrt(self.v / (1. - self.beta2_prod)) + 1.e-8)
+    self.beta1_prod *= 0.9
+    self.beta2_prod *= 0.999
+    self.step += 1
+    if self.step % 5 == 0:
+      self.slow += 0.5 * (w - self.slow)
+      w = self.slow.copy()
+    return w
+#######################################################################################
+class OptimizerSophia(Optimizer):
+  lr = 0.001
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.m = 0. * dw
+      self.h = 0. * dw
+      self.init = True
+    self.m = 0.9 * self.m + 0.1 * dw
+    self.h = 0.99 * self.h + 0.01 * dw**2
+    update = np.clip(self.m / np.maximum(self.h, 1.e-6), -0.1, 0.1)
+    w -= self.lr * update
+    return w
+#######################################################################################
+class OptimizerFTRL(Optimizer):
+  lr = 0.1
+  l1 = 0.01
+  init = False
+  def optimize(self,w,dw):
+    if not self.init:
+      self.z = 0. * dw
+      self.n = 0. * dw
+      self.init = True
+    old_n = self.n.copy()
+    self.n += dw**2
+    sigma = (np.sqrt(self.n) - np.sqrt(old_n)) / self.lr
+    self.z += dw - sigma * w
+    active = np.abs(self.z) > self.l1
+    w[:] = np.where(active,
+                    -(self.z - np.sign(self.z) * self.l1) /
+                    (self.n / self.lr + 1.), 0.)
+    return w
+#######################################################################################
 def create(sOptimizer):
   if sOptimizer=="Step":
     return OptimizerStep()
@@ -222,6 +414,24 @@ def create(sOptimizer):
     return OptimizerNadam()
   if sOptimizer=="Amsgrad":
     return OptimizerAmsgrad()
+  if sOptimizer=="Adadelta" or sOptimizer=="AdaDelta":
+    return OptimizerAdadelta()
+  if sOptimizer=="AdaBelief":
+    return OptimizerAdaBelief()
+  if sOptimizer=="AdaBound":
+    return OptimizerAdaBound()
+  if sOptimizer=="RAdam":
+    return OptimizerRAdam()
+  if sOptimizer=="LAMB":
+    return OptimizerLAMB()
+  if sOptimizer=="Lion":
+    return OptimizerLion()
+  if sOptimizer=="Lookahead":
+    return OptimizerLookahead()
+  if sOptimizer=="Sophia":
+    return OptimizerSophia()
+  if sOptimizer=="FTRL":
+    return OptimizerFTRL()
 
   return None
 #######################################################################################
